@@ -5,7 +5,7 @@
 <title>AI Story Studio</title>
 <style>
 :root{--bg:#101322;--panel:#191f35;--panel2:#222b46;--ink:#f4f6ff;--muted:#aab4d0;--accent:#8b7cff;--pink:#ff78b7;--line:#303a59}
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#11162b,#101322 55%,#20152e);color:var(--ink);font:15px/1.5 Inter,system-ui,Arial}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:linear-gradient(140deg,#11162b,#101322 55%,#20152e);color:var(--ink);font:15px/1.5 Inter,system-ui,Arial}
 header{padding:22px max(18px,calc((100% - 1120px)/2));border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .brand{font-weight:850;font-size:21px;letter-spacing:.2px}.brand span{color:#a99fff}.tag{color:var(--muted);font-size:12px}
 main{max-width:1120px;margin:26px auto;padding:0 18px}.hero{padding:26px;border:1px solid #45406d;border-radius:22px;background:radial-gradient(circle at 90% 0%,#493b81 0,transparent 40%),linear-gradient(120deg,#202949,#261d3d);margin-bottom:20px}
@@ -32,9 +32,12 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <h2>AI Story Studio Premium</h2>
 <p class="muted">Unlock Premium with a recurring ₹499/month subscription. Payments are currently in Razorpay Test Mode.</p>
 <div class="actions"><button id="subscribe-premium">Subscribe for ₹499/month</button></div>
-<p class="status" id="payment-status" role="status" aria-live="polite">Sign in first, then subscribe to Premium.</p>
+<p class="status" id="payment-status" role="status" aria-live="polite">Create an account or sign in, then subscribe to unlock the app.</p>
+<div class="actions"><button class="secondary" id="check-access" type="button">I have paid — check access</button></div>
 </section>
 
+<div class="wide" id="paid-workspace" hidden>
+<div class="layout">
 <section class="card"><h2>1. Story generator</h2>
 <div class="field"><label>Story idea</label><textarea id="idea" placeholder="A shy student discovers a tiny dragon living inside the school library...">A poor student is mocked at school, but secretly saves the town during a storm.</textarea></div>
 <div class="field"><label>Genre</label><select id="genre"><option>Emotional / inspirational</option><option>Comedy</option><option>Mystery</option><option>Adventure</option><option>Fantasy</option><option>Family-friendly suspense</option></select></div>
@@ -65,7 +68,9 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <div class="field"><label>Hashtags</label><input id="hashtags" value="#AStory #BlockAnimation #AIStorytelling #Reels"></div>
 <div class="actions"><button class="pink" id="copycaption">Copy caption + hashtags</button></div>
 <p class="muted">Direct publishing requires an eligible Instagram professional account, Meta permissions and a secure backend. Never paste account passwords here.</p></section>
-</div><div class="footer">AI Story Studio · First working prototype · Project data stays in this browser until exported.</div>
+</div>
+</div>
+</div><div class="footer">AI Story Studio · Paid subscription workspace · Project data stays in this browser until exported.</div>
 </main>
 <script>
 let brief="", scenes=[];
@@ -101,6 +106,54 @@ function paymentMessage(message, isError = false) {
   paymentStatus.textContent = message;
   paymentStatus.style.color = isError ? '#ff9aab' : '#a6e6c0';
 }
+
+const paidWorkspace = byId('paid-workspace');
+const premiumCard = byId('premium-card');
+const checkAccessButton = byId('check-access');
+let currentUser = null;
+let accessCheckInProgress = false;
+
+async function refreshPremiumAccess(user = currentUser) {
+  currentUser = user || null;
+  if (!currentUser) {
+    paidWorkspace.hidden = true;
+    premiumCard.hidden = false;
+    subscribeButton.disabled = true;
+    checkAccessButton.disabled = true;
+    paymentMessage('Sign in first. A paid subscription is required to use the app.');
+    return false;
+  }
+  subscribeButton.disabled = false;
+  checkAccessButton.disabled = false;
+  if (accessCheckInProgress) return false;
+  accessCheckInProgress = true;
+  paymentMessage('Checking your subscription…');
+  try {
+    const { data, error } = await supabase
+      .from('billing_subscriptions')
+      .select('status')
+      .eq('user_id', currentUser.id)
+      .eq('status', 'active')
+      .limit(1);
+    if (error) throw error;
+    const active = Array.isArray(data) && data.length > 0;
+    paidWorkspace.hidden = !active;
+    premiumCard.hidden = active;
+    if (active) paymentMessage('Your subscription is active. Welcome to AI Story Studio Premium.');
+    else paymentMessage('Payment is required before you can use the app. Subscribe for ₹499/month.');
+    return active;
+  } catch (error) {
+    paidWorkspace.hidden = true;
+    premiumCard.hidden = false;
+    paymentMessage('Could not verify subscription. Please try again. ' + (error.message || ''), true);
+    return false;
+  } finally {
+    accessCheckInProgress = false;
+  }
+}
+
+checkAccessButton.addEventListener('click', () => refreshPremiumAccess());
+
 async function loadRazorpayCheckout() {
   if (window.Razorpay) return;
   await new Promise((resolve, reject) => {
@@ -144,6 +197,7 @@ subscribeButton.addEventListener('click', async () => {
           return;
         }
         paymentMessage(verified.message || 'Payment verified. Waiting for subscription activation.');
+        await refreshPremiumAccess();
       },
       modal: {
         ondismiss: () => paymentMessage('Checkout closed. You have not completed the subscription payment.')
@@ -171,15 +225,17 @@ const loginButton = byId('login');
 const logoutButton = byId('logout');
 function showUser(user) {
   if (user) {
-    setStatus('Signed in as ' + user.email + '. Your account is connected.');
+    setStatus('Signed in as ' + user.email + '. Checking paid access…');
     logoutButton.hidden = false;
     signupButton.disabled = true;
     loginButton.disabled = true;
+    refreshPremiumAccess(user);
   } else {
     setStatus('Not signed in. Create an account or sign in to continue.');
     logoutButton.hidden = true;
     signupButton.disabled = false;
     loginButton.disabled = false;
+    refreshPremiumAccess(null);
   }
 }
 async function getCredentials() {
