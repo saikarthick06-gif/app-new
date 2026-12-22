@@ -17,7 +17,17 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <header><div><div class="brand">✨ AI <span>Story Studio</span></div><div class="tag">Your original block-world storytelling workspace</div></div><div class="pill">MVP · Local workspace</div></header>
 <main>
 <section class="hero"><span class="pill">CREATE · VISUALIZE · PRODUCE</span><h1>Turn a story idea into a cinematic Reel.</h1><p>Plan original block-style characters, build a scene-by-scene storyboard, prepare voice and image prompts, and export a production brief for your video tools.</p><div class="steps"><span>1 · Story</span><span>2 · Characters</span><span>3 · Scenes</span><span>4 · Production</span><span>5 · Publish</span></div></section>
-<div class="layout">
+<div class="layout">\n<section class="card wide" id="auth-card">
+<h2>Account access</h2>
+<p class="muted">Create an account or sign in to use your Story Studio account. Your password is sent directly to Supabase Auth over HTTPS and is never stored in this page.</p>
+<div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+<div class="field"><label for="auth-email">Email address</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+<div class="field"><label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters"></div>
+</div>
+<div class="actions"><button id="signup">Create account</button><button class="secondary" id="login">Sign in</button><button class="secondary" id="logout" hidden>Sign out</button></div>
+<p class="status" id="auth-status" role="status" aria-live="polite">Connecting to secure account service…</p>
+</section>
+
 <section class="card"><h2>1. Story generator</h2>
 <div class="field"><label>Story idea</label><textarea id="idea" placeholder="A shy student discovers a tiny dragon living inside the school library...">A poor student is mocked at school, but secretly saves the town during a storm.</textarea></div>
 <div class="field"><label>Genre</label><select id="genre"><option>Emotional / inspirational</option><option>Comedy</option><option>Mystery</option><option>Adventure</option><option>Fantasy</option><option>Family-friendly suspense</option></select></div>
@@ -69,4 +79,85 @@ $('generate').onclick=()=>{
 $('copyall').onclick=()=>{if(!brief){$('exportstatus').textContent="Generate a storyboard first.";return}navigator.clipboard.writeText(brief).then(()=>$('exportstatus').textContent="Production brief copied.")};
 $('download').onclick=()=>{if(!brief){$('exportstatus').textContent="Generate a storyboard first.";return}let blob=new Blob([brief],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ai-story-studio-project.txt";a.click();URL.revokeObjectURL(a.href);$('exportstatus').textContent="Project brief downloaded."};
 $('copycaption').onclick=()=>navigator.clipboard.writeText($('caption').value+"\n\n"+$('hashtags').value).then(()=>$('exportstatus').textContent="Caption copied.");
-</script></body></html>
+</script>
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.121.0';
+const supabase = createClient(
+  'https://xzesafaqjzzvohnplsah.supabase.co',
+  'sb_publishable_ZdSse4jCFL14o4cxD8iABQ_Bi0HIrl3'
+);
+const byId = (id) => document.getElementById(id);
+const authStatus = byId('auth-status');
+const setStatus = (message, isError = false) => {
+  authStatus.textContent = message;
+  authStatus.style.color = isError ? '#ff9aab' : '#a6e6c0';
+};
+const emailInput = byId('auth-email');
+const passwordInput = byId('auth-password');
+const signupButton = byId('signup');
+const loginButton = byId('login');
+const logoutButton = byId('logout');
+function showUser(user) {
+  if (user) {
+    setStatus('Signed in as ' + user.email + '. Your account is connected.');
+    logoutButton.hidden = false;
+    signupButton.disabled = true;
+    loginButton.disabled = true;
+  } else {
+    setStatus('Not signed in. Create an account or sign in to continue.');
+    logoutButton.hidden = true;
+    signupButton.disabled = false;
+    loginButton.disabled = false;
+  }
+}
+async function getCredentials() {
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
+  if (!email || !emailInput.checkValidity()) throw new Error('Enter a valid email address.');
+  if (password.length < 6) throw new Error('Password must be at least 6 characters.');
+  return { email, password };
+}
+signupButton.addEventListener('click', async () => {
+  signupButton.disabled = true;
+  try {
+    const { email, password } = await getCredentials();
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: window.location.origin + window.location.pathname }
+    });
+    if (error) throw error;
+    if (data.session) showUser(data.user);
+    else setStatus('Account created. Check your email for the confirmation link, then return here to sign in.');
+  } catch (error) {
+    setStatus(error.message || 'Could not create account. Please try again.', true);
+  } finally {
+    if (!logoutButton.hidden) return;
+    signupButton.disabled = false;
+  }
+});
+loginButton.addEventListener('click', async () => {
+  loginButton.disabled = true;
+  try {
+    const { email, password } = await getCredentials();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    showUser(data.user);
+  } catch (error) {
+    setStatus(error.message || 'Could not sign in. Please try again.', true);
+    loginButton.disabled = false;
+  }
+});
+logoutButton.addEventListener('click', async () => {
+  logoutButton.disabled = true;
+  const { error } = await supabase.auth.signOut();
+  logoutButton.disabled = false;
+  if (error) setStatus(error.message || 'Could not sign out.', true);
+  else showUser(null);
+});
+supabase.auth.onAuthStateChange((_event, session) => showUser(session?.user ?? null));
+const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+if (sessionError) setStatus('Account service could not be reached. Refresh and try again.', true);
+else showUser(session?.user ?? null);
+</script>
+\n</body></html>
