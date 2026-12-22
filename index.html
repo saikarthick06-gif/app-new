@@ -28,6 +28,13 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <p class="status" id="auth-status" role="status" aria-live="polite">Connecting to secure account service…</p>
 </section>
 
+<section class="card wide" id="premium-card">
+<h2>AI Story Studio Premium</h2>
+<p class="muted">Unlock Premium with a recurring ₹499/month subscription. Payments are currently in Razorpay Test Mode.</p>
+<div class="actions"><button id="subscribe-premium">Subscribe for ₹499/month</button></div>
+<p class="status" id="payment-status" role="status" aria-live="polite">Sign in first, then subscribe to Premium.</p>
+</section>
+
 <section class="card"><h2>1. Story generator</h2>
 <div class="field"><label>Story idea</label><textarea id="idea" placeholder="A shy student discovers a tiny dragon living inside the school library...">A poor student is mocked at school, but secretly saves the town during a storm.</textarea></div>
 <div class="field"><label>Genre</label><select id="genre"><option>Emotional / inspirational</option><option>Comedy</option><option>Mystery</option><option>Adventure</option><option>Fantasy</option><option>Family-friendly suspense</option></select></div>
@@ -86,6 +93,71 @@ const supabase = createClient(
   'https://xzesafaqjzzvohnplsah.supabase.co',
   'sb_publishable_ZdSse4jCFL14o4cxD8iABQ_Bi0HIrl3'
 );
+
+const paymentStatus = byId('payment-status');
+const subscribeButton = byId('subscribe-premium');
+function paymentMessage(message, isError = false) {
+  paymentStatus.textContent = message;
+  paymentStatus.style.color = isError ? '#ff9aab' : '#a6e6c0';
+}
+async function loadRazorpayCheckout() {
+  if (window.Razorpay) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Could not load Razorpay Checkout.'));
+    document.head.appendChild(script);
+  });
+}
+subscribeButton.addEventListener('click', async () => {
+  subscribeButton.disabled = true;
+  try {
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !session?.user) throw new Error('Please sign in before subscribing.');
+    paymentMessage('Starting secure Razorpay checkout…');
+    const { data, error } = await supabase.functions.invoke('create-subscription', {
+      body: {}
+    });
+    if (error || !data?.subscription_id || !data?.key_id) {
+      throw new Error(data?.error || error?.message || 'Could not create your subscription.');
+    }
+    await loadRazorpayCheckout();
+    const checkout = new window.Razorpay({
+      key: data.key_id,
+      subscription_id: data.subscription_id,
+      name: data.name,
+      description: data.description,
+      theme: { color: '#8b7cff' },
+      handler: async (response) => {
+        paymentMessage('Payment received. Verifying securely…');
+        const { data: verified, error: verifyError } = await supabase.functions.invoke('verify-subscription', {
+          body: {
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_subscription_id: response.razorpay_subscription_id,
+            razorpay_signature: response.razorpay_signature
+          }
+        });
+        if (verifyError || !verified?.verified) {
+          paymentMessage(verified?.error || 'Payment verification is pending. Do not pay again; contact support if money was deducted.', true);
+          return;
+        }
+        paymentMessage(verified.message || 'Payment verified. Waiting for subscription activation.');
+      },
+      modal: {
+        ondismiss: () => paymentMessage('Checkout closed. You have not completed the subscription payment.')
+      }
+    });
+    checkout.on('payment.failed', (event) => {
+      paymentMessage(event?.error?.description || 'Payment failed. You can try again.', true);
+    });
+    checkout.open();
+  } catch (error) {
+    paymentMessage(error.message || 'Could not start checkout. Please try again.', true);
+  } finally {
+    subscribeButton.disabled = false;
+  }
+});
 const byId = (id) => document.getElementById(id);
 const authStatus = byId('auth-status');
 const setStatus = (message, isError = false) => {
