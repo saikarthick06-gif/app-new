@@ -14,14 +14,16 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 @media(max-width:760px){.layout{grid-template-columns:1fr}.wide{grid-column:auto}header{padding:16px}main{margin:16px auto}.hero{padding:20px}}
 </style></head>
 <body>
-<header><div><div class="brand">✨ AI <span>Story Studio</span></div><div class="tag">Your original block-world storytelling workspace</div></div><div class="pill">MVP · Local workspace</div></header>
+<header><div><div class="brand">✨ AI <span>Story Studio</span></div><div class="tag">Your original block-world storytelling workspace</div></div><div><span class="pill" id="plan">Free plan</span> <button class="pink" id="upgrade">Get Pro · ₹199 / 30 days</button><div class="status" id="paystatus"></div></div></header>
 <main>
 <section class="hero"><span class="pill">CREATE · VISUALIZE · PRODUCE</span><h1>Turn a story idea into a cinematic Reel.</h1><p>Plan original block-style characters, build a scene-by-scene storyboard, prepare voice and image prompts, and export a production brief for your video tools.</p><div class="steps"><span>1 · Story</span><span>2 · Characters</span><span>3 · Scenes</span><span>4 · Production</span><span>5 · Publish</span></div></section>
+<section class="card" style="margin-bottom:18px"><h2>Free and Pro</h2><p class="muted"><b>Free:</b> 30-second storyboards and scene prompts.<br><b>Pro, ₹199 one-time for 30 days (no auto-renewal):</b> 60, 90 and 180-second storyboards, copy the full production brief, and download it as a file.<br>Storyboards are built from a fixed story template.</p>
+<div class="field"><label>Already paid on another device? Paste your pass code</label><input id="passcode" autocomplete="off"></div><div class="actions"><button class="secondary" id="restore">Restore Pro</button><button class="secondary" id="copypass">Copy my pass code</button></div></section>
 <div class="layout">
 <section class="card"><h2>1. Story generator</h2>
 <div class="field"><label>Story idea</label><textarea id="idea" placeholder="A shy student discovers a tiny dragon living inside the school library...">A poor student is mocked at school, but secretly saves the town during a storm.</textarea></div>
 <div class="field"><label>Genre</label><select id="genre"><option>Emotional / inspirational</option><option>Comedy</option><option>Mystery</option><option>Adventure</option><option>Fantasy</option><option>Family-friendly suspense</option></select></div>
-<div class="field"><label>Length</label><select id="duration"><option value="30">30-second Reel</option><option value="60" selected>60-second Reel</option><option value="90">90-second Reel</option><option value="180">3-minute story</option></select></div>
+<div class="field"><label>Length</label><select id="duration"><option value="30" selected>30-second Reel (free)</option><option value="60">60-second Reel (Pro)</option><option value="90">90-second Reel (Pro)</option><option value="180">3-minute story (Pro)</option></select></div>
 <div class="field"><label>Language</label><select id="language"><option>English</option><option>Tamil</option><option>Hindi</option></select></div>
 <button id="generate">Generate story + storyboard</button>
 </section>
@@ -48,25 +50,48 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <div class="field"><label>Hashtags</label><input id="hashtags" value="#AStory #BlockAnimation #AIStorytelling #Reels"></div>
 <div class="actions"><button class="pink" id="copycaption">Copy caption + hashtags</button></div>
 <p class="muted">Direct publishing requires an eligible Instagram professional account, Meta permissions and a secure backend. Never paste account passwords here.</p></section>
-</div><div class="footer">AI Story Studio · First working prototype · Project data stays in this browser until exported.</div>
+</div><div class="footer">AI Story Studio · First working prototype · Your story text is sent to our server only to build the storyboard and is not stored.</div>
 </main>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-let brief="", scenes=[];
+let brief="";
 const $=id=>document.getElementById(id);
+const getPass=()=>{try{return localStorage.getItem("pass")||""}catch{return window.pass||""}};
+const setPass=v=>{window.pass=v;try{localStorage.setItem("pass",v)}catch{}};
+const expiry=()=>Number(getPass().split(".")[0])||0;
+const isPro=()=>expiry()>Date.now()/1000;
+function showPlan(){$('plan').textContent=isPro()?`Pro until ${new Date(expiry()*1000).toLocaleDateString()}`:"Free plan"}
+async function api(path,body){const res=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});const data=await res.json().catch(()=>({error:"Server not reachable."}));if(!res.ok)throw new Error(data.error);return data}
+const copy=(t,el,msg)=>navigator.clipboard.writeText(t).then(()=>$(el).textContent=msg);
 function character(){return `CHARACTER CONSISTENCY — ${$('charname').value}. ${$('appearance').value} Personality/voice: ${$('personality').value}. Keep the same face, hair, outfit, body proportions and colors in every shot.`}
-$('savechar').onclick=()=>{$('charstatus').textContent="Character details ready for this project. Export your brief to keep a copy."};
-$('copychar').onclick=()=>navigator.clipboard.writeText(character()).then(()=>$('charstatus').textContent="Character prompt copied.");
-$('generate').onclick=()=>{
+$('savechar').onclick=()=>{$('charstatus').textContent="Character details ready for this project."};
+$('copychar').onclick=()=>copy(character(),'charstatus',"Character prompt copied.");
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+$('generate').onclick=async()=>{
  const idea=$('idea').value.trim();if(!idea){$('story').textContent="Please enter a story idea first.";return}
- const secs=+$('duration').value,n=Math.max(4,Math.ceil(secs/12)),genre=$('genre').value,lang=$('language').value;
- const beats=["HOOK — Open with a surprising visual and one short line that makes viewers curious.","SETUP — Introduce the main character, their goal and the problem.","RISING ACTION — Show two escalating obstacles; keep each shot visually clear.","TURNING POINT — Reveal an unexpected choice or discovery.","PAYOFF — Resolve the central problem with an emotional or funny moment.","CTA — End with a simple question inviting viewers to comment."];
- const story=`TITLE: ${idea.split(/[.!?]/)[0].slice(0,60)}\nGENRE: ${genre} | LENGTH: ${secs} seconds | LANGUAGE: ${lang}\n\nSTORY PREMISE\n${idea}\n\nNARRATION DRAFT\n${beats.slice(0,6).map((b,i)=>`${i+1}. ${b}`).join("\n")}\n\nCHARACTER GUIDE\n${character()}\n\nSTYLE: Original family-friendly block-toy-inspired 3D animation, expressive characters, cinematic lighting, readable staging, vertical 9:16 composition. Do not use existing branded characters, logos or copied scenes.`;
- scenes=Array.from({length:n},(_,i)=>({title:`Scene ${i+1}`,time:`${Math.round(i*secs/n)}–${Math.round((i+1)*secs/n)}s`,desc:`${beats[i%beats.length]} Visual action based on: ${idea}`,prompt:`${character()} Scene ${i+1}: ${idea}. ${beats[i%beats.length]} Original block-style 3D animation, cinematic camera, detailed environment, vertical 9:16, consistent character design.`}));
- brief=story+"\n\nSTORYBOARD\n"+scenes.map(s=>`${s.title} (${s.time})\n${s.desc}\nIMAGE/VIDEO PROMPT: ${s.prompt}`).join("\n\n");
- $('story').textContent=story;$('scenes').innerHTML=scenes.map(s=>`<div class="scene"><b>${s.title} · ${s.time}</b><p>${s.desc}</p><p class="muted">${s.prompt}</p><button class="secondary" onclick="navigator.clipboard.writeText(${JSON.stringify(s.prompt)})">Copy scene prompt</button></div>`).join("");
- $('caption').value=`${idea}\nWould you make the same choice? Tell us below!`;$('exportstatus').textContent="Storyboard generated. Review and edit before production.";
+ $('exportstatus').textContent="Generating…";
+ try{
+  const {story,scenes}=await api("/api/generate",{idea,secs:+$('duration').value,genre:$('genre').value,lang:$('language').value,character:character(),pass:getPass()});
+  brief=story+"\n\nSTORYBOARD\n"+scenes.map(s=>`${s.title} (${s.time})\n${s.desc}\nIMAGE/VIDEO PROMPT: ${s.prompt}`).join("\n\n");
+  $('story').textContent=story;
+  $('scenes').replaceChildren(...scenes.map(s=>{const d=el("div","","scene"),b=el("button","Copy scene prompt","secondary");b.onclick=()=>copy(s.prompt,'exportstatus',`${s.title} prompt copied.`);d.append(el("b",`${s.title} · ${s.time}`),el("p",s.desc),el("p",s.prompt,"muted"),b);return d}));
+  $('caption').value=`${idea}\nWould you make the same choice? Tell us below!`;$('exportstatus').textContent="Storyboard generated. Review and edit before production.";
+ }catch(e){$('exportstatus').textContent=e.message}
 };
-$('copyall').onclick=()=>{if(!brief){$('exportstatus').textContent="Generate a storyboard first.";return}navigator.clipboard.writeText(brief).then(()=>$('exportstatus').textContent="Production brief copied.")};
-$('download').onclick=()=>{if(!brief){$('exportstatus').textContent="Generate a storyboard first.";return}let blob=new Blob([brief],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ai-story-studio-project.txt";a.click();URL.revokeObjectURL(a.href);$('exportstatus').textContent="Project brief downloaded."};
-$('copycaption').onclick=()=>navigator.clipboard.writeText($('caption').value+"\n\n"+$('hashtags').value).then(()=>$('exportstatus').textContent="Caption copied.");
+function proOnly(fn){return()=>{if(!isPro()){$('exportstatus').textContent="This is a Pro feature.";return}if(!brief){$('exportstatus').textContent="Generate a storyboard first.";return}fn()}}
+$('copyall').onclick=proOnly(()=>copy(brief,'exportstatus',"Production brief copied."));
+$('download').onclick=proOnly(()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([brief],{type:"text/plain"}));a.download="ai-story-studio-project.txt";a.click();URL.revokeObjectURL(a.href);$('exportstatus').textContent="Project brief downloaded."});
+$('copycaption').onclick=()=>copy($('caption').value+"\n\n"+$('hashtags').value,'exportstatus',"Caption copied.");
+$('upgrade').onclick=async()=>{
+ $('paystatus').textContent="Opening payment…";
+ try{
+  const o=await api("/api/create-order");
+  new Razorpay({key:o.key,order_id:o.orderId,amount:o.amount,currency:o.currency,name:"AI Story Studio",description:"Pro pass, 30 days",
+   handler:async r=>{try{const d=await api("/api/verify-payment",r);setPass(d.pass);showPlan();$('paystatus').textContent="Pro unlocked. Copy your pass code to keep it safe."}catch(e){$('paystatus').textContent=`${e.message} Keep this payment ID: ${r.razorpay_payment_id}`}}}).open();
+  $('paystatus').textContent="";
+ }catch(e){$('paystatus').textContent=e.message}
+};
+$('restore').onclick=()=>{setPass($('passcode').value.trim());showPlan();$('paystatus').textContent=isPro()?"Pass saved.":"That code is invalid or expired."};
+$('copypass').onclick=()=>{if(isPro())copy(getPass(),'paystatus',"Pass code copied.");else $('paystatus').textContent="No active pass."};
+showPlan();
 </script></body></html>
