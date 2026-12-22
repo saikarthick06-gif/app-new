@@ -18,6 +18,7 @@ h1{font-size:clamp(27px,5vw,42px);line-height:1.08;margin:8px 0 12px}.hero p{col
 <main>
 <section class="hero"><span class="pill">CREATE · VISUALIZE · PRODUCE</span><h1>Turn a story idea into a cinematic Reel.</h1><p>Plan original block-style characters, build a scene-by-scene storyboard, prepare voice and image prompts, and export a production brief for your video tools.</p><div class="steps"><span>1 · Story</span><span>2 · Characters</span><span>3 · Scenes</span><span>4 · Production</span><span>5 · Publish</span></div></section>
 <section class="card" style="margin-bottom:18px"><h2>Free and Pro</h2><p class="muted"><b>Free:</b> 30-second storyboards and scene prompts.<br><b>Pro, ₹199 one-time for 30 days (no auto-renewal):</b> 60, 90 and 180-second storyboards, copy the full production brief, and download it as a file.<br>Storyboards are built from a fixed story template.</p>
+<p class="muted" id="manual" hidden>Automatic checkout is not available right now. <a style="color:#c4baff" href="https://razorpay.me/@saikarthicks" target="_blank" rel="noopener">Pay ₹199 on Razorpay</a>, then send your payment ID to the seller to receive a pass code. Pro is not unlocked automatically.</p>
 <div class="field"><label>Already paid on another device? Paste your pass code</label><input id="passcode" autocomplete="off"></div><div class="actions"><button class="secondary" id="restore">Restore Pro</button><button class="secondary" id="copypass">Copy my pass code</button></div></section>
 <div class="layout">
 <section class="card"><h2>1. Story generator</h2>
@@ -89,7 +90,7 @@ $('upgrade').onclick=async()=>{
   new Razorpay({key:o.key,order_id:o.orderId,amount:o.amount,currency:o.currency,name:"AI Story Studio",description:"Pro pass, 30 days",
    handler:async r=>{try{const d=await api("/api/verify-payment",r);setPass(d.pass);showPlan();$('paystatus').textContent="Pro unlocked. Copy your pass code to keep it safe."}catch(e){$('paystatus').textContent=`${e.message} Keep this payment ID: ${r.razorpay_payment_id}`}}}).open();
   $('paystatus').textContent="";
- }catch(e){$('paystatus').textContent=e.message}
+ }catch(e){$('paystatus').textContent="See the payment option under Free and Pro.";$('manual').hidden=false}
 };
 $('restore').onclick=()=>{setPass($('passcode').value.trim());showPlan();$('paystatus').textContent=isPro()?"Pass saved.":"That code is invalid or expired."};
 $('copypass').onclick=()=>{if(isPro())copy(getPass(),'paystatus',"Pass code copied.");else $('paystatus').textContent="No active pass."};

@@ -15,6 +15,12 @@ Storyboard planner with a free plan and a paid 30-day Pro pass (₹199, Razorpay
 
 Never commit real keys.
 
+## Manual payments (no API keys)
+If checkout is unavailable, the site shows https://razorpay.me/@saikarthicks. That link cannot unlock Pro by itself:
+check in your Razorpay dashboard that the payment is ₹199, captured and not already used, then run
+`PASS_SECRET="..." node scripts/make-pass.mjs` and send the code to the buyer.
+`PASS_SECRET` must be set on Netlify for the code to work.
+
 ## Develop
 `npm test` runs the tests. `npx netlify dev` runs the site locally.
 
