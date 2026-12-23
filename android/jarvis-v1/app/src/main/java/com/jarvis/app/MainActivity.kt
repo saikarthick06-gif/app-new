@@ -24,7 +24,7 @@ class MainActivity : Activity() {
     private lateinit var tts: TextToSpeech
     private var recognizer: SpeechRecognizer? = null
     private var active = false
-    private var session = 0 // ignores results that arrive after the app was paused
+    private var session = 0
 
     private val prefs by lazy { getSharedPreferences("jarvis", MODE_PRIVATE) }
 
@@ -33,26 +33,32 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         status = TextView(this).apply { textSize = 22f }
-        val key = EditText(this).apply {
-            hint = "Paste Gemini API key"
+        val geminiKey = EditText(this).apply {
+            hint = "Gemini API key (primary)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val groqKey = EditText(this).apply {
+            hint = "Groq API key (free backup, optional)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val save = Button(this).apply {
-            text = "Save key"
+            text = "Save keys"
             setOnClickListener {
-                val value = key.text.toString().trim()
-                if (value.isNotEmpty()) {
-                    prefs.edit().putString("key", value).apply()
-                    key.setText("")
-                    status.text = "Key saved. Say: Hey Jarvis"
-                }
+                val gemini = geminiKey.text.toString().trim()
+                val groq = groqKey.text.toString().trim()
+                if (gemini.isNotEmpty()) prefs.edit().putString("key", gemini).apply()
+                if (groq.isNotEmpty()) prefs.edit().putString("groq_key", groq).apply()
+                geminiKey.setText("")
+                groqKey.setText("")
+                status.text = "Keys saved. Say: Hey Jarvis"
             }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 120, 48, 48)
             addView(status)
-            addView(key)
+            addView(geminiKey)
+            addView(groqKey)
             addView(save)
         })
 
@@ -114,7 +120,7 @@ class MainActivity : Activity() {
     }
 
     private fun listenForCommand() {
-        wakeWord.stop() // free the microphone for speech recognition
+        wakeWord.stop()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status.text = "No speech recognition service. Install or enable the Google app."
             return
@@ -126,13 +132,10 @@ class MainActivity : Activity() {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
                     if (current != session) return
-                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
+                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (heard == null) listenForWakeWord() else answer(heard)
                 }
-                override fun onError(error: Int) {
-                    if (current == session) listenForWakeWord()
-                }
+                override fun onError(error: Int) { if (current == session) listenForWakeWord() }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
@@ -141,11 +144,9 @@ class MainActivity : Activity() {
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
-            startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN"))
+            startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN"))
         }
     }
 
@@ -157,16 +158,17 @@ class MainActivity : Activity() {
             return
         }
         val current = session
-        val apiKey = prefs.getString("key", "") ?: ""
+        val gemini = prefs.getString("key", "") ?: ""
+        val groq = prefs.getString("groq_key", "") ?: ""
         thread {
-            val reply = Brain.ask(apiKey, heard)
+            runOnUiThread { if (current == session) status.text = "You: $heard\n\nJarvis: Thinking (Gemini + backup)..."}
+            val reply = Brain.ask(gemini, groq, heard)
             runOnUiThread { if (current == session) say(heard, reply) }
         }
     }
 
     private fun say(heard: String, reply: String) {
         status.text = "You: $heard\n\nJarvis: $reply"
-        // If a command opened another app, this screen pauses and resumes listening on return.
         val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, session.toString())
         if (result != TextToSpeech.SUCCESS) listenForWakeWord()
     }
