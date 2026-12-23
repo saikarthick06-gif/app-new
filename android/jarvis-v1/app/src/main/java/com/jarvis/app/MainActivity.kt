@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -22,27 +23,30 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var wakeWord: WakeWord
     private lateinit var tts: TextToSpeech
+    private lateinit var memory: LocalMemory
     private var recognizer: SpeechRecognizer? = null
     private var active = false
     private var session = 0
 
     private val prefs by lazy { getSharedPreferences("jarvis", MODE_PRIVATE) }
+    private val modelRequestCode = 7104
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        memory = LocalMemory(this)
 
-        status = TextView(this).apply { textSize = 22f }
+        status = TextView(this).apply { textSize = 18f; text = "JARVIS Hybrid AI\\nPreparing voice system..." }
         val geminiKey = EditText(this).apply {
-            hint = "Gemini API key (primary)"
+            hint = "Gemini API key (free tier)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val groqKey = EditText(this).apply {
-            hint = "Groq API key (free backup, optional)"
+            hint = "Groq backup API key (free tier)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val save = Button(this).apply {
-            text = "Save keys"
+            text = "Save cloud keys"
             setOnClickListener {
                 val gemini = geminiKey.text.toString().trim()
                 val groq = groqKey.text.toString().trim()
@@ -50,16 +54,50 @@ class MainActivity : Activity() {
                 if (groq.isNotEmpty()) prefs.edit().putString("groq_key", groq).apply()
                 geminiKey.setText("")
                 groqKey.setText("")
-                status.text = "Keys saved. Say: Hey Jarvis"
+                status.text = "Cloud keys saved. Keys stay on this phone."
             }
         }
+        val getModel = Button(this).apply {
+            text = "Get free offline model (about 586 MB)"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://huggingface.co/litert-community/Qwen3-0.6B"
+                )))
+            }
+        }
+        val importModel = Button(this).apply {
+            text = "Import downloaded .litertlm model"
+            setOnClickListener {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(pick, modelRequestCode)
+            }
+        }
+        val loadModel = Button(this).apply {
+            text = "Load offline AI"
+            setOnClickListener { loadOfflineModel() }
+        }
+        val clearMemory = Button(this).apply {
+            text = "Clear Jarvis memory"
+            setOnClickListener {
+                memory.clear()
+                status.text = "Local conversation memory cleared."
+            }
+        }
+
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 120, 48, 48)
+            setPadding(40, 64, 40, 40)
             addView(status)
             addView(geminiKey)
             addView(groqKey)
             addView(save)
+            addView(getModel)
+            addView(importModel)
+            addView(loadModel)
+            addView(clearMemory)
         })
 
         wakeWord = WakeWord(this)
@@ -73,6 +111,33 @@ class MainActivity : Activity() {
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
+        if (LocalBrain.isInstalled(this)) loadOfflineModel()
+    }
+
+    private fun loadOfflineModel() {
+        status.text = "Loading offline AI model. This can take a few seconds..."
+        thread {
+            val result = LocalBrain.initialize(this)
+            runOnUiThread { status.text = result }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != modelRequestCode || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        status.text = "Importing offline model. Keep Jarvis open..."
+        thread {
+            val result = try {
+                contentResolver.openInputStream(uri)?.use { LocalBrain.install(this, it) }
+                    ?: error("Could not read the selected model file.")
+                LocalBrain.initialize(this)
+            } catch (e: Exception) {
+                "Model import failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { status.text = result }
         }
     }
 
@@ -109,11 +174,11 @@ class MainActivity : Activity() {
     private fun listenForWakeWord() {
         if (!active) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            status.text = "Allow the microphone in Settings to use Jarvis."
+            status.text = "Allow microphone permission to use Hey Jarvis."
             return
         }
         val current = session
-        status.text = "Say: Hey Jarvis"
+        status.text = "Hybrid AI ready. Say: Hey Jarvis"
         wakeWord.start(
             onDetected = { runOnUiThread { if (current == session) listenForCommand() } },
             onError = { message -> runOnUiThread { status.text = message } })
@@ -154,21 +219,34 @@ class MainActivity : Activity() {
         status.text = "You: $heard"
         val local = Commands.handle(this, heard)
         if (local != null) {
+            memory.remember(heard, local)
             say(heard, local)
             return
         }
         val current = session
         val gemini = prefs.getString("key", "") ?: ""
         val groq = prefs.getString("groq_key", "") ?: ""
+        val context = memory.recentContext()
+        val prompt = if (context.isBlank()) heard else
+            "Recent conversation for context:\\n$context\\n\\nCurrent request: $heard"
         thread {
-            runOnUiThread { if (current == session) status.text = "You: $heard\n\nJarvis: Thinking (Gemini + backup)..."}
-            val reply = Brain.ask(gemini, groq, heard)
+            runOnUiThread { if (current == session) status.text = "You: $heard\\n\\nJarvis: Choosing local or cloud AI..." }
+            var reply = LocalBrain.ask(prompt)
+            if (reply == null || reply.startsWith("Offline AI error:")) {
+                reply = Brain.ask(gemini, groq, prompt)
+                if (reply.startsWith("Gemini ") || reply.startsWith("Groq ") ||
+                    reply.startsWith("No AI provider") || reply.startsWith("Please add")) {
+                    val offline = LocalBrain.ask(prompt)
+                    if (!offline.isNullOrBlank()) reply = offline
+                }
+            }
+            memory.remember(heard, reply)
             runOnUiThread { if (current == session) say(heard, reply) }
         }
     }
 
     private fun say(heard: String, reply: String) {
-        status.text = "You: $heard\n\nJarvis: $reply"
+        status.text = "You: $heard\\n\\nJarvis: $reply"
         val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, session.toString())
         if (result != TextToSpeech.SUCCESS) listenForWakeWord()
     }
