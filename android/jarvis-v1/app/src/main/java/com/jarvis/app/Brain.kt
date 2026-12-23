@@ -11,7 +11,8 @@ import javax.net.ssl.SSLException
 
 /** Multi-provider AI brain with bounded retries and a Groq fallback. */
 object Brain {
-    private const val GEMINI_MODEL = "gemini-3.8-flash"
+    // Tried in order: if one Gemini model is busy or out of quota, the next one answers.
+    private val GEMINI_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
     private const val GROQ_MODEL = "openai/gpt-oss-20b"
 
     private fun parts(text: String) = JSONArray().put(JSONObject().put("text", text))
@@ -30,13 +31,19 @@ object Brain {
                     "You are Jarvis, a voice assistant. Answer in one to three short spoken sentences, with no markdown. You cannot control the phone, so never claim that you did.")))
                 .put("contents", JSONArray().put(
                     JSONObject().put("role", "user").put("parts", parts(question))))
-            val result = request(
-                "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent",
-                geminiKey, body, "gemini"
-            )
-            if (result.first != null) return result.first!!
-            geminiFailure = result.second
-            // Try the independent Groq provider even when Gemini rejects the key or request.\n        }
+            for (model in GEMINI_MODELS) {
+                val result = request(
+                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+                    geminiKey, body, "gemini"
+                )
+                if (result.first != null) return result.first!!
+                geminiFailure = result.second
+                // A bad key or no internet would fail the same way on every model.
+                if (geminiFailure.contains("(401)") || geminiFailure.contains("(403)") ||
+                    geminiFailure.contains("cannot find its server")) break
+            }
+            // Try the independent Groq provider even when Gemini rejects the key or request.
+        }
 
         if (groqKey.isNotBlank()) {
             val body = JSONObject()
@@ -68,13 +75,13 @@ object Brain {
 
     private fun request(endpoint: String, apiKey: String, body: JSONObject, provider: String): Pair<String?, String> {
         var lastError = "Unknown $provider error"
-        for (attempt in 0..3) {
+        for (attempt in 0..1) {
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20000
-                    readTimeout = 45000
+                    readTimeout = 20000
                     doOutput = true
                     doInput = true
                     useCaches = false
@@ -114,19 +121,19 @@ object Brain {
                     else -> "$provider server error ($code). $detail"
                 }.take(300)
 
-                if (code !in listOf(408, 429, 500, 502, 503, 504) || attempt == 3) break
+                if (code !in listOf(408, 429, 500, 502, 503, 504) || attempt == 1) break
             } catch (e: UnknownHostException) {
                 lastError = "$provider cannot find its server. Check internet or DNS."
                 break
             } catch (_: SocketTimeoutException) {
                 lastError = "$provider request timed out."
-                if (attempt == 3) break
+                if (attempt == 1) break
             } catch (_: SSLException) {
                 lastError = "$provider secure connection failed. Check phone date and time."
                 break
             } catch (e: IOException) {
                 lastError = "$provider network error: ${e.message ?: "connection failed"}"
-                if (attempt == 3) break
+                if (attempt == 1) break
             } catch (e: Exception) {
                 lastError = "$provider error: ${e.message ?: e.javaClass.simpleName}"
                 break
