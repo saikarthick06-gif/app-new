@@ -9,76 +9,137 @@ import java.net.UnknownHostException
 import java.net.URL
 import javax.net.ssl.SSLException
 
-/** The AI brain: Google's Gemini API. Call ask() off the main thread. */
+/** Multi-provider AI brain with bounded retries and a Groq fallback. */
 object Brain {
-    private const val MODEL = "gemini-3.8-flash"
+    private const val GEMINI_MODEL = "gemini-3.8-flash"
+    private const val GROQ_MODEL = "openai/gpt-oss-20b"
 
     private fun parts(text: String) = JSONArray().put(JSONObject().put("text", text))
 
-    fun ask(apiKey: String, question: String): String {
-        if (apiKey.isBlank()) return "Please add your Gemini A P I key first."
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", parts(
-                "You are Jarvis, a voice assistant. Answer in one to three short " +
-                    "spoken sentences, with no markdown. You cannot control the phone, " +
-                    "so never claim that you did.")))
-            .put("contents", JSONArray().put(
-                JSONObject().put("role", "user").put("parts", parts(question))))
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent")
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20000
-                readTimeout = 45000
-                doOutput = true
-                doInput = true
-                useCaches = false
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("x-goog-api-key", apiKey)
-            }
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-
-            if (code !in 200..299) {
-                val detail = try {
-                    val root = JSONObject(responseText)
-                    root.optJSONObject("error")?.optString("message").orEmpty()
-                } catch (_: Exception) { "" }
-                return when (code) {
-                    400 -> "Gemini rejected the request (400). Check the API key and request. $detail"
-                    401, 403 -> "Gemini denied access ($code). Check that your API key is valid and enabled. $detail"
-                    404 -> "Gemini model or API endpoint was not found (404). $detail"
-                    429 -> "Gemini usage limit reached (429). Check your AI Studio quota. $detail"
-                    else -> "Gemini server error $code. $detail"
-                }.take(350)
-            }
-
-            val reply = JSONObject(responseText)
-            val candidates = reply.optJSONArray("candidates")
-                ?: return "Gemini returned no answer. Check API key access and safety settings."
-            if (candidates.length() == 0) return "Gemini returned no answer. Try asking another question."
-            val answer = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts")
-                ?: return "Gemini returned an empty answer."
-            (0 until answer.length())
-                .map { answer.getJSONObject(it) }
-                .filter { !it.optBoolean("thought") }
-                .joinToString("") { it.optString("text") }
-                .ifBlank { "I have no answer for that." }
-        } catch (_: UnknownHostException) {
-            "Jarvis cannot find Google's server. Check your internet or DNS connection."
-        } catch (_: SocketTimeoutException) {
-            "Google's AI server took too long to respond. Please try again."
-        } catch (_: SSLException) {
-            "Jarvis could not make a secure connection to Google. Check your phone's date and time."
-        } catch (e: IOException) {
-            "Network error: ${e.message ?: "connection failed"}"
-        } catch (e: Exception) {
-            "Jarvis error: ${e.message ?: e.javaClass.simpleName}"
-        } finally {
-            connection?.disconnect()
+    fun ask(geminiKey: String, groqKey: String, question: String): String {
+        if (geminiKey.isBlank() && groqKey.isBlank()) {
+            return "Please add a Gemini key or a Groq backup key in Jarvis settings."
         }
+
+        val prompt = "You are Jarvis, a voice assistant. Answer in one to three short spoken sentences, with no markdown. You cannot control the phone, so never claim that you did.\n\nUser: $question"
+
+        var geminiFailure = ""
+        if (geminiKey.isNotBlank()) {
+            val body = JSONObject()
+                .put("systemInstruction", JSONObject().put("parts", parts(
+                    "You are Jarvis, a voice assistant. Answer in one to three short spoken sentences, with no markdown. You cannot control the phone, so never claim that you did.")))
+                .put("contents", JSONArray().put(
+                    JSONObject().put("role", "user").put("parts", parts(question))))
+            val result = request(
+                "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent",
+                geminiKey, body, "gemini"
+            )
+            if (result.first != null) return result.first!!
+            geminiFailure = result.second
+            if (!isTemporary(geminiFailure)) return geminiFailure
+        }
+
+        if (groqKey.isNotBlank()) {
+            val body = JSONObject()
+                .put("model", GROQ_MODEL)
+                .put("messages", JSONArray().put(
+                    JSONObject().put("role", "system").put("content",
+                        "You are Jarvis, a voice assistant. Answer in one to three short spoken sentences, no markdown."))
+                    .put(JSONObject().put("role", "user").put("content", question)))
+                .put("temperature", 0.4)
+                .put("max_tokens", 180)
+            val result = request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                groqKey, body, "groq"
+            )
+            if (result.first != null) return result.first!!
+            return "Gemini is temporarily busy and the Groq backup also failed: ${result.second}"
+        }
+
+        return if (geminiFailure.isNotBlank())
+            "Gemini is temporarily busy. Add a free Groq backup key to keep Jarvis answering when Google is overloaded. Details: $geminiFailure"
+        else "No AI provider is configured. Add a Gemini or Groq API key."
+    }
+
+    private fun isTemporary(message: String): Boolean =
+        message.contains("(429)") || message.contains("(500)") ||
+        message.contains("(502)") || message.contains("(503)") ||
+        message.contains("(504)") || message.contains("timed out") ||
+        message.contains("Network error")
+
+    private fun request(endpoint: String, apiKey: String, body: JSONObject, provider: String): Pair<String?, String> {
+        var lastError = "Unknown $provider error"
+        for (attempt in 0..3) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 20000
+                    readTimeout = 45000
+                    doOutput = true
+                    doInput = true
+                    useCaches = false
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    if (provider == "gemini") setRequestProperty("x-goog-api-key", apiKey)
+                    else setRequestProperty("Authorization", "Bearer $apiKey")
+                }
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+                if (code in 200..299) {
+                    val root = JSONObject(responseText)
+                    val answer = if (provider == "gemini") {
+                        val candidates = root.optJSONArray("candidates")
+                        val content = candidates?.optJSONObject(0)?.optJSONObject("content")
+                        val responseParts = content?.optJSONArray("parts")
+                        (0 until (responseParts?.length() ?: 0))
+                            .mapNotNull { responseParts?.optJSONObject(it)?.optString("text") }
+                            .joinToString("")
+                    } else {
+                        root.optJSONArray("choices")?.optJSONObject(0)
+                            ?.optJSONObject("message")?.optString("content").orEmpty()
+                    }
+                    return Pair(answer.ifBlank { "The AI returned an empty answer." }, "")
+                }
+
+                val detail = try {
+                    JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
+                } catch (_: Exception) { "" }
+                lastError = when (code) {
+                    400 -> "$provider request rejected (400). $detail"
+                    401, 403 -> "$provider access denied ($code). Check that API key. $detail"
+                    404 -> "$provider model or endpoint not found (404). $detail"
+                    429 -> "$provider rate limit reached (429). $detail"
+                    else -> "$provider server error ($code). $detail"
+                }.take(300)
+
+                if (code !in listOf(408, 429, 500, 502, 503, 504) || attempt == 3) break
+            } catch (e: UnknownHostException) {
+                lastError = "$provider cannot find its server. Check internet or DNS."
+                break
+            } catch (_: SocketTimeoutException) {
+                lastError = "$provider request timed out."
+                if (attempt == 3) break
+            } catch (_: SSLException) {
+                lastError = "$provider secure connection failed. Check phone date and time."
+                break
+            } catch (e: IOException) {
+                lastError = "$provider network error: ${e.message ?: "connection failed"}"
+                if (attempt == 3) break
+            } catch (e: Exception) {
+                lastError = "$provider error: ${e.message ?: e.javaClass.simpleName}"
+                break
+            } finally {
+                connection?.disconnect()
+            }
+            // Exponential backoff with a short cap for a voice-assistant interaction.
+            try { Thread.sleep(1000L shl attempt) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return Pair(null, "Request was interrupted.")
+            }
+        }
+        return Pair(null, lastError)
     }
 }
