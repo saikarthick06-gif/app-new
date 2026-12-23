@@ -12,7 +12,7 @@ import javax.net.ssl.SSLException
 /** Multi-provider AI brain with bounded retries and a Groq fallback. */
 object Brain {
     // Tried in order: if one Gemini model is busy or out of quota, the next one answers.
-    private val GEMINI_MODELS = listOf("gemini-3.6-flash", "gemini-3.5-flash-lite")
+    private val GEMINI_MODELS = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     private const val GROQ_MODEL = "openai/gpt-oss-20b"
 
     private fun parts(text: String) = JSONArray().put(JSONObject().put("text", text))
