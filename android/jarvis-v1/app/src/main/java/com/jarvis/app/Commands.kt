@@ -13,11 +13,17 @@ object Commands {
     fun handle(context: Context, spoken: String): String? {
         val text = spoken.lowercase(Locale.US).replace("a.m.", "am").replace("p.m.", "pm").trim()
         return try {
-            torch(context, text) ?: timer(context, text) ?: alarm(context, text)
+            screenRead(text) ?: torch(context, text) ?: timer(context, text) ?: alarm(context, text)
                 ?: dial(context, text) ?: openApp(context, text)
         } catch (e: Exception) {
             "Sorry, your phone would not let me do that."
         }
+    }
+
+    private fun screenRead(text: String): String? {
+        val asksScreen = listOf("what is on my screen", "read my screen", "describe this screen",
+            "what's on the screen", "whats on my screen").any { text.contains(it) }
+        return if (asksScreen) JarvisAccessibilityService.readCurrentScreen() else null
     }
 
     private fun torch(context: Context, text: String): String? {
