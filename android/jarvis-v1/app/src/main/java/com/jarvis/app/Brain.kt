@@ -12,12 +12,12 @@ import javax.net.ssl.SSLException
 /** Multi-provider AI brain with bounded retries and a Groq fallback. */
 object Brain {
     // Tried in order: if one Gemini model is busy or out of quota, the next one answers.
-    private val GEMINI_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+    private val GEMINI_MODELS = listOf("gemini-3.6-flash", "gemini-3.5-flash-lite")
     private const val GROQ_MODEL = "openai/gpt-oss-20b"
 
     private fun parts(text: String) = JSONArray().put(JSONObject().put("text", text))
 
-    fun ask(geminiKey: String, groqKey: String, question: String): String {
+    fun ask(geminiKey: String, groqKey: String, question: String, onStatus: ((String) -> Unit)? = null): String {
         if (geminiKey.isBlank() && groqKey.isBlank()) {
             return "Please add a Gemini key or a Groq backup key in Jarvis settings."
         }
@@ -32,6 +32,7 @@ object Brain {
                 .put("contents", JSONArray().put(
                     JSONObject().put("role", "user").put("parts", parts(question))))
             for (model in GEMINI_MODELS) {
+                onStatus?.invoke("Trying Gemini: $model...")
                 val result = request(
                     "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
                     geminiKey, body, "gemini"
@@ -46,6 +47,7 @@ object Brain {
         }
 
         if (groqKey.isNotBlank()) {
+            onStatus?.invoke("Gemini unavailable. Trying Groq backup...")
             val body = JSONObject()
                 .put("model", GROQ_MODEL)
                 .put("messages", JSONArray().put(
@@ -80,8 +82,8 @@ object Brain {
             try {
                 connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 20000
-                    readTimeout = 20000
+                    connectTimeout = 12000
+                    readTimeout = 15000
                     doOutput = true
                     doInput = true
                     useCaches = false
