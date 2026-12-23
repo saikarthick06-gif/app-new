@@ -40,6 +40,15 @@ class MainActivity : ComponentActivity() {
             else status.text = "Microphone permission is required."
         }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_WAKE_DETECTED, false)) {
+            status.text = "Wake phrase detected. Tap Speak to Jarvis."
+            intent.removeExtra(EXTRA_WAKE_DETECTED)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
