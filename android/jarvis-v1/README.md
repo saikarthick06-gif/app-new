@@ -1,51 +1,36 @@
-# JARVIS Hybrid AI (Android)
+# JARVIS Hybrid AI — DeVA-inspired architecture
 
-Hybrid voice assistant for personal Android use. Current branch: `jarvis-v1`.
+This project uses public DeVA documentation as an architectural reference only. No DeVA source code or assets are copied. The DeVA repository has a Personal Use License; review its terms before using any of its code or assets.
 
-## Current features in this development build
+## Architecture
 
-- On-device wake-word detector ("Hey Jarvis") while the app is open.
-- Android speech recognition and text-to-speech.
-- Gemini and Groq cloud-provider integration with bounded retry on transient errors.
-- Local command handlers for torch, alarms, timers, dialing (opens the dialer for confirmation), and launching apps.
-- Private conversation history stored locally in app preferences.
-- Optional on-device LLM via Google's LiteRT-LM runtime.
+- **Ears:** existing Hey Jarvis wake detector and Android speech recognition.
+- **Brain:** existing Gemini primary and Groq fallback, with bounded network timeouts.
+- **Memory:** existing private on-device conversation history.
+- **Eyes:** native Android AccessibilityService, enabled explicitly by the user.
+- **Hands:** future allow-listed actions with visible progress and confirmation gates for sensitive operations.
 
-## Install an offline model
+## Implemented in this branch — phase 1
 
-1. Open the Jarvis app and tap **Get free offline model**.
-2. On Hugging Face, download `Qwen3-0.6B.litertlm` from the `litert-community/Qwen3-0.6B` repository (about 586 MB). This model is Apache-2.0.
-3. Return to Jarvis and tap **Import downloaded .litertlm model**.
-4. Select the downloaded `.litertlm` file and wait for the import and initialization to finish.
-5. The local model is stored privately inside the app. It can answer without internet once installed.
+- Registers a JARVIS AccessibilityService.
+- Adds a button that opens Android Accessibility settings.
+- Adds read-only current-screen text inspection.
+- Skips password fields and does not persist screen contents.
+- Supports the spoken request "what is on my screen".
+- Does not yet perform taps, swipes, typing, message sending, or background wake-word listening.
 
-The model page documents the LiteRT-LM format, compatibility, and alternatives. The app currently uses the CPU backend for broad device compatibility. Performance varies by device and thermal state.
+## Build and test
 
-## Cloud providers
-
-- Gemini: optional primary cloud provider (free-tier limits apply).
-- Groq: optional independent backup provider (free-tier limits apply).
-- Do not share API keys. Keys are stored in the app's private preferences.
+GitHub Actions workflow: `.github/workflows/build-jarvis-v1.yml`.
+Build success proves compilation only. Install and test on the target Samsung device before enabling broader automation.
 
 ## Privacy and safety
 
-- Recent conversation context is stored locally on the phone. Use **Clear Jarvis memory** to erase it.
-- Cloud questions are sent to whichever cloud provider is configured when local AI is not installed or unavailable.
-- Phone actions are limited to explicit app-side handlers. Sensitive actions such as placing a call require user confirmation in the Android dialer.
-- This is not yet unrestricted device control.
+Accessibility access is powerful. Enable it only if you accept that JARVIS can inspect visible app content when explicitly requested. The current implementation does not store screen text and deliberately exposes no tap, typing, or gesture operations.
 
-## Current limitations / next development steps
+## Existing limitations
 
-- Wake phrase listening currently requires Jarvis to remain open in the foreground.
-- The offline model must be downloaded separately by the user; it is not bundled in the APK.
-- General UI automation via AccessibilityService, foreground-service wake listening, more Android intents, robust structured tool planning, and per-action confirmation are still to be implemented and tested.
-- Free AI services have quotas and can be unavailable; no design can guarantee uninterrupted cloud availability.
-
-## Build
-
-GitHub Actions workflow: `.github/workflows/build-jarvis-v1.yml`.
-The artifact name is `jarvis-hybrid-apk`.
-
-## Licence
-
-The Qwen3-0.6B LiteRT model is Apache-2.0. The existing openWakeWord model assets have their own CC BY-NC-SA 4.0 terms; review these before any commercial distribution.
+- Hey Jarvis listening currently requires the app to remain in the foreground.
+- Gemini and Groq free tiers have quotas and outages.
+- The optional local LLM must be separately imported and has not yet been device-validated.
+- Structured AI action planning, confirmation UI, foreground wake-word service, and safe UI action execution are future phases.
