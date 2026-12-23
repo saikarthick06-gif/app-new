@@ -36,8 +36,7 @@ object Brain {
             )
             if (result.first != null) return result.first!!
             geminiFailure = result.second
-            if (!isTemporary(geminiFailure)) return geminiFailure
-        }
+            // Try the independent Groq provider even when Gemini rejects the key or request.\n        }
 
         if (groqKey.isNotBlank()) {
             val body = JSONObject()
