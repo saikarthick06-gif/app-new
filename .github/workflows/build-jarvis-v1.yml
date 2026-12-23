@@ -2,7 +2,7 @@ name: Build Jarvis Hybrid APK
 on:
   workflow_dispatch:
   push:
-    branches: [jarvis-v1]
+    branches: [jarvis-v1, jarvis-deva-architecture]
 jobs:
   build:
     runs-on: ubuntu-latest
