@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jarvis_accessibility_description">Allows JARVIS to read visible app text when you explicitly ask what is on your screen. Phase 1 does not tap, type, send messages, or perform actions.</string>
+</resources>
