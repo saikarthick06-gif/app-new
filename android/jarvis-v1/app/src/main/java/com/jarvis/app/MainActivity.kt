@@ -36,7 +36,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         memory = LocalMemory(this)
 
-        status = TextView(this).apply { textSize = 18f; text = "JARVIS Hybrid AI\\nPreparing voice system..." }
+        status = TextView(this).apply { textSize = 18f; text = "JARVIS Hybrid AI\nPreparing voice system..." }
         val geminiKey = EditText(this).apply {
             hint = "Gemini API key (free tier)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -228,9 +228,9 @@ class MainActivity : Activity() {
         val groq = prefs.getString("groq_key", "") ?: ""
         val context = memory.recentContext()
         val prompt = if (context.isBlank()) heard else
-            "Recent conversation for context:\\n$context\\n\\nCurrent request: $heard"
+            "Recent conversation for context:\n$context\n\nCurrent request: $heard"
         thread {
-            runOnUiThread { if (current == session) status.text = "You: $heard\\n\\nJarvis: Choosing local or cloud AI..." }
+            runOnUiThread { if (current == session) status.text = "You: $heard\n\nJarvis: Choosing local or cloud AI..." }
             var reply = LocalBrain.ask(prompt)
             if (reply == null || reply.startsWith("Offline AI error:")) {
                 reply = Brain.ask(gemini, groq, prompt)
@@ -246,7 +246,7 @@ class MainActivity : Activity() {
     }
 
     private fun say(heard: String, reply: String) {
-        status.text = "You: $heard\\n\\nJarvis: $reply"
+        status.text = "You: $heard\n\nJarvis: $reply"
         val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, session.toString())
         if (result != TextToSpeech.SUCCESS) listenForWakeWord()
     }
