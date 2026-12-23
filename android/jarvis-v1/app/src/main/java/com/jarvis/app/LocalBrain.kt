@@ -29,6 +29,12 @@ object LocalBrain {
             temp.outputStream().use { output -> input.copyTo(output) }
         }
         require(temp.length() > 50_000_000L) { "Model file is too small or incomplete." }
+        val magic = ByteArray(8)
+        temp.inputStream().use { it.read(magic) }
+        if (String(magic) != "LITERTLM") {
+            temp.delete()
+            error("That is not a .litertlm model. Pick the file ending in .litertlm, not a zip.")
+        }
         if (!temp.renameTo(target)) {
             temp.copyTo(target, overwrite = true)
             temp.delete()

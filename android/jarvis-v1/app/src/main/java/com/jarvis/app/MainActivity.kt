@@ -231,14 +231,13 @@ class MainActivity : Activity() {
             "Recent conversation for context:\n$context\n\nCurrent request: $heard"
         thread {
             runOnUiThread { if (current == session) status.text = "You: $heard\n\nJarvis: Choosing local or cloud AI..." }
-            var reply = LocalBrain.ask(prompt)
-            if (reply == null || reply.startsWith("Offline AI error:")) {
-                reply = Brain.ask(gemini, groq, prompt)
-                if (reply.startsWith("Gemini ") || reply.startsWith("Groq ") ||
-                    reply.startsWith("No AI provider") || reply.startsWith("Please add")) {
-                    val offline = LocalBrain.ask(prompt)
-                    if (!offline.isNullOrBlank()) reply = offline
-                }
+            // Cloud first; the on-device model only answers when the cloud cannot.
+            var reply = Brain.ask(gemini, groq, prompt)
+            if (reply.startsWith("Gemini ") || reply.startsWith("Groq ") ||
+                reply.startsWith("gemini ") || reply.startsWith("No AI provider") ||
+                reply.startsWith("Please add")) {
+                val offline = LocalBrain.ask(prompt)
+                if (!offline.isNullOrBlank() && !offline.startsWith("Offline AI error:")) reply = offline
             }
             memory.remember(heard, reply)
             runOnUiThread { if (current == session) say(heard, reply) }
