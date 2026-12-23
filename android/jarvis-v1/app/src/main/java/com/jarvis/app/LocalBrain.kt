@@ -74,7 +74,7 @@ object LocalBrain {
     fun ask(question: String): String? {
         val active = conversation ?: return null
         return try {
-            active.sendMessage(question).text.ifBlank { "The offline model returned an empty answer." }
+            active.sendMessage(question).toString().ifBlank { "The offline model returned an empty answer." }
         } catch (e: Exception) {
             "Offline AI error: ${e.message ?: e.javaClass.simpleName}"
         }
