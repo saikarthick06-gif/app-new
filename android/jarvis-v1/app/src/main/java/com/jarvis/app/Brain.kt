@@ -2,8 +2,12 @@ package com.jarvis.app
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
+import javax.net.ssl.SSLException
 
 /** The AI brain: Google's Gemini API. Call ask() off the main thread. */
 object Brain {
@@ -21,29 +25,60 @@ object Brain {
             .put("contents", JSONArray().put(
                 JSONObject().put("role", "user").put("parts", parts(question))))
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent")
-        val connection = url.openConnection() as HttpURLConnection
+        var connection: HttpURLConnection? = null
         return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 45000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("x-goog-api-key", apiKey)
-            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 20000
+                readTimeout = 45000
+                doOutput = true
+                doInput = true
+                useCaches = false
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            if (code != 200) return "The AI service returned error $code."
-            val reply = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val answer = reply.getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts")
+            val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+            if (code !in 200..299) {
+                val detail = try {
+                    val root = JSONObject(responseText)
+                    root.optJSONObject("error")?.optString("message").orEmpty()
+                } catch (_: Exception) { "" }
+                return when (code) {
+                    400 -> "Gemini rejected the request (400). Check the API key and request. $detail"
+                    401, 403 -> "Gemini denied access ($code). Check that your API key is valid and enabled. $detail"
+                    404 -> "Gemini model or API endpoint was not found (404). $detail"
+                    429 -> "Gemini usage limit reached (429). Check your AI Studio quota. $detail"
+                    else -> "Gemini server error $code. $detail"
+                }.take(350)
+            }
+
+            val reply = JSONObject(responseText)
+            val candidates = reply.optJSONArray("candidates")
+                ?: return "Gemini returned no answer. Check API key access and safety settings."
+            if (candidates.length() == 0) return "Gemini returned no answer. Try asking another question."
+            val answer = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts")
+                ?: return "Gemini returned an empty answer."
             (0 until answer.length())
                 .map { answer.getJSONObject(it) }
                 .filter { !it.optBoolean("thought") }
                 .joinToString("") { it.optString("text") }
                 .ifBlank { "I have no answer for that." }
+        } catch (_: UnknownHostException) {
+            "Jarvis cannot find Google's server. Check your internet or DNS connection."
+        } catch (_: SocketTimeoutException) {
+            "Google's AI server took too long to respond. Please try again."
+        } catch (_: SSLException) {
+            "Jarvis could not make a secure connection to Google. Check your phone's date and time."
+        } catch (e: IOException) {
+            "Network error: ${e.message ?: "connection failed"}"
         } catch (e: Exception) {
-            "I could not reach the AI. Check your internet connection."
+            "Jarvis error: ${e.message ?: e.javaClass.simpleName}"
         } finally {
-            connection.disconnect()
+            connection?.disconnect()
         }
     }
 }
