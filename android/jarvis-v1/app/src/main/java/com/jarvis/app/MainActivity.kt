@@ -232,7 +232,9 @@ class MainActivity : Activity() {
         thread {
             runOnUiThread { if (current == session) status.text = "You: $heard\n\nJarvis: Choosing local or cloud AI..." }
             // Cloud first; the on-device model only answers when the cloud cannot.
-            var reply = Brain.ask(gemini, groq, prompt)
+            var reply = Brain.ask(gemini, groq, prompt) { stage ->
+                runOnUiThread { if (current == session) status.text = "You: $heard\\n\\nJarvis: $stage" }
+            }
             if (reply.startsWith("Gemini ") || reply.startsWith("Groq ") ||
                 reply.startsWith("gemini ") || reply.startsWith("No AI provider") ||
                 reply.startsWith("Please add")) {
