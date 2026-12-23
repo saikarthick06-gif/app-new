@@ -79,6 +79,18 @@ class MainActivity : Activity() {
             text = "Load offline AI"
             setOnClickListener { loadOfflineModel() }
         }
+        val enablePhoneControl = Button(this).apply {
+            text = "Enable phone screen access"
+            setOnClickListener {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        val readScreen = Button(this).apply {
+            text = "Read current screen"
+            setOnClickListener {
+                status.text = JarvisAccessibilityService.readCurrentScreen()
+            }
+        }
         val clearMemory = Button(this).apply {
             text = "Clear Jarvis memory"
             setOnClickListener {
@@ -97,6 +109,8 @@ class MainActivity : Activity() {
             addView(getModel)
             addView(importModel)
             addView(loadModel)
+            addView(enablePhoneControl)
+            addView(readScreen)
             addView(clearMemory)
         })
 
